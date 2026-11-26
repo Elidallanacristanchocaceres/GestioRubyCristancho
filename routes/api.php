@@ -25,9 +25,17 @@ use App\Http\Controllers\Api\UsuarioController;
 use App\Http\Controllers\Api\VentaController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
-Route::get('/me', [AuthController::class, 'me'])->middleware('auth:sanctum');
-Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+// Sanctum SPA: /login necesita StartSession para que la respuesta devuelva
+// la cookie de sesión regenerada; /me y /logout necesitan leer esa sesión.
+// Las rutas `api` no traen el grupo `web`, así que se añade explícitamente.
+Route::post('/login', [AuthController::class, 'login'])
+    ->middleware(['web', 'throttle:login']);
+
+Route::get('/me', [AuthController::class, 'me'])
+    ->middleware(['web', 'auth:sanctum']);
+
+Route::post('/logout', [AuthController::class, 'logout'])
+    ->middleware(['web', 'auth:sanctum']);
 
 Route::get('/dashboard', DashboardController::class)->middleware(['auth:sanctum', 'permiso:dashboard.ver']);
 
