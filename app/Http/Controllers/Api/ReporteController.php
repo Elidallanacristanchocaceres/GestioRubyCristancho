@@ -3,58 +3,32 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Compra;
-use App\Models\Venta;
+use App\Services\BalanceService;
 use App\Services\ReporteService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 
+/**
+ * Reportes que usa el salón: Ingresos y egresos (balance) e inventario
+ * valorizado. El cierre semanal tiene su propio controlador.
+ */
 class ReporteController extends Controller
 {
     public function __construct(private readonly ReporteService $reportes) {}
 
-    public function index(): JsonResponse
+    /**
+     * Ingresos, egresos y utilidad del salón por semana o por mes.
+     * Query: periodo=semana|mes (semana por defecto), fecha=cualquier día del período.
+     */
+    public function balance(Request $request, BalanceService $balance): JsonResponse
     {
-        return response()->json([
-            'reportes' => [
-                ['clave' => 'resultados', 'nombre' => 'Estado de resultados', 'descripcion' => 'Ventas, consumo de inventario, gastos y utilidad por período.', 'ruta' => '/reportes/resultados'],
-                ['clave' => 'inventario', 'nombre' => 'Inventario valorizado', 'descripcion' => 'Valor del inventario actual a costo unitario.', 'ruta' => '/reportes/inventario'],
-                ['clave' => 'consumo', 'nombre' => 'Consumo y servicios', 'descripcion' => 'Productos más usados y servicios más vendidos.', 'ruta' => '/reportes/consumo'],
-                ['clave' => 'cartera', 'nombre' => 'Cartera', 'descripcion' => 'Cuentas por cobrar de clientes y por pagar a proveedores.', 'ruta' => '/reportes/cartera'],
-                ['clave' => 'cierre', 'nombre' => 'Cierre semanal', 'descripcion' => 'Ingresos, costos, gastos, diezmo del 10 % y neto de la semana.', 'ruta' => '/reportes/cierres'],
-                ['clave' => 'cierre-diario', 'nombre' => 'Cierre diario', 'descripcion' => 'Servicios, productos utilizados, productos vendidos, gastos del salón y de la casa.', 'ruta' => '/cierre-diario'],
-                ['clave' => 'historico-cierres-diarios', 'nombre' => 'Histórico de cierres diarios', 'descripcion' => 'Consulta por fecha y totales diarios, semanales y mensuales.', 'ruta' => '/reportes/cierres-diarios'],
-            ],
+        $datos = $request->validate([
+            'periodo' => ['nullable', Rule::in([BalanceService::PERIODO_SEMANA, BalanceService::PERIODO_MES])],
+            'fecha' => ['nullable', 'date'],
         ]);
-    }
 
-    public function resultados(Request $request): JsonResponse
-    {
-        [$desde, $hasta] = $this->rango($request);
-
-        $resultado = $this->reportes->estadoResultados($desde, $hasta);
-        $serie = $this->reportes->serieDiaria(30);
-
-        // Money ya devuelve cadenas; se pasa tal cual sin floats.
-        return response()->json([
-            'desde' => $desde,
-            'hasta' => $hasta,
-            'resultado' => [
-                'desde' => $resultado['desde'],
-                'hasta' => $resultado['hasta'],
-                'ventas' => (string) $resultado['ventas'],
-                'cobros' => (string) $resultado['cobros'],
-                'compras' => (string) $resultado['compras'],
-                'gastos' => (string) $resultado['gastos'],
-                'consumo_inventario' => (string) $resultado['consumo_inventario'],
-                'costo_productos_vendidos' => (string) $resultado['costo_productos_vendidos'],
-                'ganancia_bruta' => (string) $resultado['ganancia_bruta'],
-                'utilidad_neta' => (string) $resultado['utilidad_neta'],
-                'margen' => (string) $resultado['margen'],
-            ],
-            'serie' => $serie,
-        ]);
+        return response()->json($balance->calcular($datos['periodo'] ?? BalanceService::PERIODO_SEMANA, $datos['fecha'] ?? null));
     }
 
     public function inventario(): JsonResponse
@@ -75,74 +49,5 @@ class ReporteController extends Controller
             'items' => $items,
             'total' => (string) $inventario['total'],
         ]);
-    }
-
-    public function consumo(Request $request): JsonResponse
-    {
-        [$desde, $hasta] = $this->rango($request);
-
-        $productos = $this->reportes->productosMasUtilizados($desde, $hasta, 20)->map(fn ($fila) => [
-            'producto_id' => $fila->producto_id,
-            'producto_nombre' => $fila->producto?->nombre,
-            'total_cantidad' => (string) $fila->total_cantidad,
-            'total_costo' => (string) $fila->total_costo,
-        ])->values();
-
-        $servicios = $this->reportes->serviciosMasVendidos($desde, $hasta, 20)->map(fn ($fila) => [
-            'servicio_id' => $fila->servicio_id,
-            'servicio_nombre' => $fila->servicio?->nombre,
-            'veces' => (int) $fila->veces,
-            'total' => (string) $fila->total,
-        ])->values();
-
-        return response()->json([
-            'desde' => $desde,
-            'hasta' => $hasta,
-            'productos' => $productos,
-            'servicios' => $servicios,
-        ]);
-    }
-
-    public function cartera(): JsonResponse
-    {
-        $porCobrar = Venta::with('cliente')->where('saldo_pendiente', '>', 0)->whereNotIn('estado', ['anulada'])->orderByDesc('saldo_pendiente')->get()
-            ->map(fn ($v) => [
-                'venta_id' => $v->id,
-                'numero' => $v->numero,
-                'cliente_nombre' => $v->cliente?->nombre,
-                'total' => (string) $v->total,
-                'saldo_pendiente' => (string) $v->saldo_pendiente,
-            ])->values();
-
-        $porPagar = Compra::with('proveedor')->where('saldo_pendiente', '>', 0)->orderByDesc('saldo_pendiente')->get()
-            ->map(fn ($c) => [
-                'compra_id' => $c->id,
-                'numero_factura' => $c->numero_factura ?? ('#'.$c->id),
-                'proveedor_nombre' => $c->proveedor?->nombre,
-                'total' => (string) $c->total,
-                'saldo_pendiente' => (string) $c->saldo_pendiente,
-            ])->values();
-
-        return response()->json([
-            'por_cobrar' => $porCobrar,
-            'por_pagar' => $porPagar,
-            'total_cobrar' => (string) $this->reportes->cuentasPorCobrar(),
-            'total_pagar' => (string) $this->reportes->cuentasPorPagar(),
-        ]);
-    }
-
-    /**
-     * @return array{0: string, 1: string}
-     */
-    private function rango(Request $request): array
-    {
-        $desde = $request->filled('desde') ? Carbon::parse($request->date('desde'))->toDateString() : Carbon::today()->startOfMonth()->toDateString();
-        $hasta = $request->filled('hasta') ? Carbon::parse($request->date('hasta'))->toDateString() : Carbon::today()->toDateString();
-
-        if (Carbon::parse($desde)->gt(Carbon::parse($hasta))) {
-            [$desde, $hasta] = [$hasta, $desde];
-        }
-
-        return [$desde, $hasta];
     }
 }

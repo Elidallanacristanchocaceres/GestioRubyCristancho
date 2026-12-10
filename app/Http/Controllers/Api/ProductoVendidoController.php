@@ -157,7 +157,7 @@ class ProductoVendidoController extends Controller
             $this->ventas->registrarPagos($venta, [[
                 'metodo_pago_id' => $datos['metodo_pago_id'],
                 'monto' => (string) $venta->total,
-            ]], false);
+            ]]);
             $venta->refresh();
         }
 

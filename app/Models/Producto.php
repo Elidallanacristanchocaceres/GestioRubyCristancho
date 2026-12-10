@@ -20,7 +20,17 @@ class Producto extends Model
 
     public const UNIDAD_BOLSA = 'bolsa';
 
+    /** Uso del producto: se vende, se gasta en servicios, o ambas cosas. */
+    public const USO_VENTA = 'venta';
+
+    public const USO_CONSUMO = 'consumo';
+
+    public const USO_AMBOS = 'ambos';
+
+    public const USOS = [self::USO_VENTA, self::USO_CONSUMO, self::USO_AMBOS];
+
     protected $fillable = [
+        'tipo_uso',
         'categoria_producto_id',
         'proveedor_id',
         'nombre',

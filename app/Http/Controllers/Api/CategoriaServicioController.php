@@ -13,7 +13,7 @@ class CategoriaServicioController extends Controller
 {
     public function index(): JsonResponse
     {
-        $categorias = CategoriaServicio::withCount('servicios')->orderBy('nombre')->paginate(15);
+        $categorias = CategoriaServicio::withCount('servicios')->orderBy('nombre')->paginate(100);
 
         return response()->json([
             'data' => $categorias->getCollection()->map(fn ($c) => $this->resumen($c)),

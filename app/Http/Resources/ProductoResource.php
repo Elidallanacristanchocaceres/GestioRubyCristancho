@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\Money;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -23,6 +24,11 @@ class ProductoResource extends JsonResource
             'stock' => $this->stock,
             'stock_minimo' => $this->stock_minimo,
             'unidad_control' => $this->unidad_control,
+            'tipo_uso' => $this->tipo_uso ?? 'consumo',
+            // Dinero disponible en este producto (stock × costo unitario).
+            'valor_disponible' => Money::mayorQue((string) $this->stock, '0', Money::ESCALA_CANTIDAD)
+                ? Money::mul(Money::normal($this->stock, Money::ESCALA_CANTIDAD), Money::normal($this->costo_unitario ?? '0', Money::ESCALA_COSTO_UNITARIO), Money::ESCALA_DINERO)
+                : Money::cero(),
             'contenido_envase' => $this->contenido_envase,
             'presentacion' => $this->presentacion,
             'presentacion_label' => $this->presentacionLabel(),

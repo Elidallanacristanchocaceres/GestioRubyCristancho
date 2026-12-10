@@ -30,21 +30,41 @@ class Consumo extends Model
         'estilista_id',
         'fecha',
         'precio_cobrado',
+        'metodo_pago_id',
         'observaciones',
         'descripcion',
         'costo_total',
+        'costo_manual',
         'estado',
         'reversado_por',
         'created_by',
     ];
+
+    /**
+     * Costo de producto que se resta antes del reparto con el profesional:
+     * el digitado a mano si existe; si no, la suma de las líneas por gramos.
+     * Úsese también en SQL como COALESCE(costo_manual, costo_total).
+     */
+    public const SQL_COSTO_EFECTIVO = 'COALESCE(costo_manual, costo_total)';
 
     protected function casts(): array
     {
         return [
             'fecha' => 'date',
             'costo_total' => 'decimal:2',
+            'costo_manual' => 'decimal:2',
             'precio_cobrado' => 'decimal:2',
         ];
+    }
+
+    public function costoEfectivo(): string
+    {
+        return (string) ($this->costo_manual ?? $this->costo_total ?? '0');
+    }
+
+    public function metodoPago(): BelongsTo
+    {
+        return $this->belongsTo(MetodoPago::class, 'metodo_pago_id');
     }
 
     public function detalles(): HasMany

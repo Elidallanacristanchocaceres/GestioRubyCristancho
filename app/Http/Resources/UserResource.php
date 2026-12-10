@@ -17,6 +17,7 @@ class UserResource extends JsonResource
             'role' => $this->role,
             'rol_label' => $this->rolLabel(),
             'es_admin' => $this->esAdmin(),
+            'permisos' => $this->permisosEfectivos(),
         ];
     }
 }

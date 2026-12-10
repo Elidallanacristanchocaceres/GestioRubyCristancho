@@ -1,12 +1,10 @@
 <?php
 
-use App\Http\Controllers\Api\AtencionController;
+use App\Http\Controllers\Api\AdelantoController;
 use App\Http\Controllers\Api\AuditoriaController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\CajaController;
 use App\Http\Controllers\Api\CategoriaProductoController;
 use App\Http\Controllers\Api\CategoriaServicioController;
-use App\Http\Controllers\Api\CierreDiarioController;
 use App\Http\Controllers\Api\CierreSemanalController;
 use App\Http\Controllers\Api\CitaController;
 use App\Http\Controllers\Api\ClienteController;
@@ -25,17 +23,13 @@ use App\Http\Controllers\Api\UsuarioController;
 use App\Http\Controllers\Api\VentaController;
 use Illuminate\Support\Facades\Route;
 
-// Sanctum SPA: /login necesita StartSession para que la respuesta devuelva
-// la cookie de sesión regenerada; /me y /logout necesitan leer esa sesión.
-// Las rutas `api` no traen el grupo `web`, así que se añade explícitamente.
-Route::post('/login', [AuthController::class, 'login'])
-    ->middleware(['web', 'throttle:login']);
-
-Route::get('/me', [AuthController::class, 'me'])
-    ->middleware(['web', 'auth:sanctum']);
-
-Route::post('/logout', [AuthController::class, 'logout'])
-    ->middleware(['web', 'auth:sanctum']);
+// Sanctum SPA: `statefulApi()` (bootstrap/app.php) ya aplica cookies cifradas,
+// sesión y CSRF a las peticiones que vienen del frontend (SANCTUM_STATEFUL_DOMAINS).
+// No añadir aquí el grupo `web`: duplicaba EncryptCookies/StartSession y la
+// sesión se perdía desde la segunda petición después de iniciar sesión.
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::get('/me', [AuthController::class, 'me'])->middleware('auth:sanctum');
+Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
 Route::get('/dashboard', DashboardController::class)->middleware(['auth:sanctum', 'permiso:dashboard.ver']);
 
@@ -62,13 +56,11 @@ Route::middleware(['auth:sanctum', 'permiso:inventario.operar'])->group(function
 });
 
 Route::middleware(['auth:sanctum', 'permiso:ventas.ver'])->group(function () {
-    Route::get('/ventas', [VentaController::class, 'index'])->name('api.ventas.index');
     Route::get('/ventas/opciones', [VentaController::class, 'opciones'])->name('api.ventas.opciones');
     Route::get('/ventas/{venta}', [VentaController::class, 'show'])->middleware('audita.acceso:ventas')->name('api.ventas.show');
 });
 
 Route::middleware(['auth:sanctum', 'permiso:ventas.operar'])->group(function () {
-    Route::post('/ventas', [VentaController::class, 'store'])->name('api.ventas.store');
     Route::post('/ventas/{venta}/pagos', [VentaController::class, 'registrarPago'])->name('api.ventas.pagos');
     Route::post('/ventas/{venta}/anular', [VentaController::class, 'anular'])->name('api.ventas.anular');
 });
@@ -82,18 +74,6 @@ Route::middleware(['auth:sanctum', 'permiso:ventas.ver'])->group(function () {
 
 Route::middleware(['auth:sanctum', 'permiso:ventas.operar'])->group(function () {
     Route::post('/productos-vendidos', [ProductoVendidoController::class, 'store'])->name('api.productos-vendidos.store');
-});
-
-Route::middleware(['auth:sanctum', 'permiso:caja.ver'])->group(function () {
-    Route::get('/caja', [CajaController::class, 'index'])->name('api.caja.index');
-    Route::get('/caja/{caja}', [CajaController::class, 'show'])->middleware('audita.acceso:caja')->name('api.caja.show');
-});
-
-Route::middleware(['auth:sanctum', 'permiso:caja.operar'])->group(function () {
-    Route::post('/caja', [CajaController::class, 'store'])->name('api.caja.store');
-    Route::post('/caja/movimiento', [CajaController::class, 'movimiento'])->name('api.caja.movimiento');
-    Route::post('/caja/{caja}/cerrar', [CajaController::class, 'cerrar'])->name('api.caja.cerrar');
-    Route::post('/caja/{caja}/reabrir', [CajaController::class, 'reabrir'])->name('api.caja.reabrir');
 });
 
 Route::middleware(['auth:sanctum', 'permiso:clientes.ver'])->group(function () {
@@ -133,11 +113,15 @@ Route::middleware(['auth:sanctum', 'permiso:citas.operar'])->group(function () {
     Route::patch('/citas/{cita}/estado', [CitaController::class, 'cambiarEstado'])->name('api.citas.estado');
 });
 
-// Profesionales: en web solo exigen auth (sin permiso), se replica aquí.
+// Profesionales: cualquier usuario con sesión los consulta (aparecen en citas
+// y ventas); crearlos, editarlos o cambiar su % exige profesionales.operar.
 Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/estilistas', [EstilistaController::class, 'index'])->name('api.estilistas.index');
-    Route::post('/estilistas', [EstilistaController::class, 'store'])->name('api.estilistas.store');
     Route::get('/estilistas/{estilista}', [EstilistaController::class, 'show'])->middleware('audita.acceso:estilistas')->name('api.estilistas.show');
+});
+
+Route::middleware(['auth:sanctum', 'permiso:profesionales.operar'])->group(function () {
+    Route::post('/estilistas', [EstilistaController::class, 'store'])->name('api.estilistas.store');
     Route::put('/estilistas/{estilista}', [EstilistaController::class, 'update'])->name('api.estilistas.update');
     Route::delete('/estilistas/{estilista}', [EstilistaController::class, 'destroy'])->name('api.estilistas.destroy');
     Route::post('/estilistas/{estilista}/agenda', [EstilistaController::class, 'guardarAgenda'])->name('api.estilistas.agenda');
@@ -187,28 +171,30 @@ Route::middleware(['auth:sanctum', 'permiso:servicios.operar'])->group(function 
 
 // Reportes: permiso reportes.ver, solo GET.
 Route::middleware(['auth:sanctum', 'permiso:reportes.ver'])->group(function () {
-    Route::get('/reportes', [ReporteController::class, 'index'])->name('api.reportes.index');
-    Route::get('/reportes/resultados', [ReporteController::class, 'resultados'])->name('api.reportes.resultados');
+    Route::get('/reportes/balance', [ReporteController::class, 'balance'])->name('api.reportes.balance');
     Route::get('/reportes/inventario', [ReporteController::class, 'inventario'])->name('api.reportes.inventario');
-    Route::get('/reportes/consumo', [ReporteController::class, 'consumo'])->name('api.reportes.consumo');
-    Route::get('/reportes/cartera', [ReporteController::class, 'cartera'])->name('api.reportes.cartera');
 
     Route::get('/reportes/cierres', [CierreSemanalController::class, 'index'])->name('api.cierres.index');
     Route::get('/reportes/cierres/{cierre}', [CierreSemanalController::class, 'show'])->middleware('audita.acceso:cierres')->name('api.cierres.show');
 
-    // Cierre diario e histórico: consulta para cualquier usuario con reportes.
-    Route::get('/cierres-diarios', [CierreDiarioController::class, 'index'])->name('api.cierres-diarios.index');
-    Route::get('/cierres-diarios/historial', [CierreDiarioController::class, 'historial'])->name('api.cierres-diarios.historial');
-    Route::get('/cierres-diarios/{cierre}', [CierreDiarioController::class, 'show'])->middleware('audita.acceso:cierres_diarios')->name('api.cierres-diarios.show');
 });
 
-// Cerrar o reabrir un día es exclusivo del administrador.
+// Adelantos ("prestado") a profesionales: se ven con reportes y se registran
+// con permiso de gastos; se descuentan de la liquidación del cierre semanal.
+Route::middleware(['auth:sanctum', 'permiso:reportes.ver'])->group(function () {
+    Route::get('/adelantos', [AdelantoController::class, 'index'])->name('api.adelantos.index');
+});
+
+Route::middleware(['auth:sanctum', 'permiso:gastos.operar'])->group(function () {
+    Route::post('/adelantos', [AdelantoController::class, 'store'])->name('api.adelantos.store');
+    Route::delete('/adelantos/{adelanto}', [AdelantoController::class, 'destroy'])->name('api.adelantos.destroy');
+});
+
+// Cerrar o reabrir una semana es exclusivo del administrador.
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::post('/reportes/cierres', [CierreSemanalController::class, 'store'])->name('api.cierres.store');
     Route::delete('/reportes/cierres/{cierre}', [CierreSemanalController::class, 'destroy'])->name('api.cierres.destroy');
 
-    Route::post('/cierres-diarios', [CierreDiarioController::class, 'store'])->name('api.cierres-diarios.store');
-    Route::post('/cierres-diarios/{cierre}/reabrir', [CierreDiarioController::class, 'reabrir'])->name('api.cierres-diarios.reabrir');
 });
 
 // Administración: solo role:admin.
@@ -250,24 +236,11 @@ Route::middleware(['auth:sanctum', 'permiso:inventario.ver'])->group(function ()
 
 Route::middleware(['auth:sanctum', 'permiso:inventario.operar'])->group(function () {
     Route::post('/consumos', [ConsumoController::class, 'store'])->name('api.consumos.store');
+    Route::post('/consumos/guardar-venta', [ConsumoController::class, 'guardarVenta'])->name('api.consumos.guardarVenta');
     Route::post('/consumos/guardar-producto', [ConsumoController::class, 'guardarProducto'])->name('api.consumos.guardarProducto');
     Route::put('/consumos/{consumo}', [ConsumoController::class, 'update'])->name('api.consumos.update');
     Route::post('/consumos/{consumo}/anular', [ConsumoController::class, 'anular'])->name('api.consumos.anular');
     Route::post('/consumos/{consumo}/quitar-producto', [ConsumoController::class, 'quitarProducto'])->name('api.consumos.quitarProducto');
     Route::patch('/consumos/{consumo}/cabecera', [ConsumoController::class, 'actualizarCabecera'])->name('api.consumos.cabecera');
     Route::delete('/consumos/{consumo}', [ConsumoController::class, 'destroy'])->name('api.consumos.destroy');
-});
-
-// Atenciones / registro diario de clientes: permisos clientes.ver/operar.
-Route::middleware(['auth:sanctum', 'permiso:clientes.ver'])->group(function () {
-    Route::get('/atenciones', [AtencionController::class, 'index'])->name('api.atenciones.index');
-    Route::get('/atenciones/opciones', [AtencionController::class, 'opciones'])->name('api.atenciones.opciones');
-    Route::get('/atenciones/{atencion}', [AtencionController::class, 'show'])->middleware('audita.acceso:atenciones')->name('api.atenciones.show');
-});
-
-Route::middleware(['auth:sanctum', 'permiso:clientes.operar'])->group(function () {
-    Route::post('/atenciones', [AtencionController::class, 'store'])->name('api.atenciones.store');
-    Route::put('/atenciones/{atencion}', [AtencionController::class, 'update'])->name('api.atenciones.update');
-    Route::post('/atenciones/{atencion}/anular', [AtencionController::class, 'anular'])->name('api.atenciones.anular');
-    Route::delete('/atenciones/{atencion}', [AtencionController::class, 'destroy'])->name('api.atenciones.destroy');
 });

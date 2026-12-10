@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Caja;
 use App\Models\Cita;
 use App\Models\Cliente;
 use App\Models\Compra;
@@ -230,43 +229,6 @@ class ReporteService
         return ['items' => $items, 'total' => $total];
     }
 
-    public function productosMasUtilizados(string $desde, string $hasta, int $limite = 10)
-    {
-        return ConsumoServicio::selectRaw('producto_id, SUM(cantidad) as total_cantidad, SUM(costo_total) as total_costo')
-            ->where('estado', 'activo')
-            ->where(function ($q) use ($desde, $hasta) {
-                $q->whereHas('consumo', fn ($c) => $c
-                    ->where('estado', Consumo::ESTADO_ACTIVO)
-                    ->whereBetween('fecha', [$desde, $hasta]))
-                    ->orWhereHas('venta', fn ($v) => $v
-                        ->whereBetween('fecha', [$desde, $hasta])
-                        ->whereNotIn('estado', ['anulada']));
-            })
-            ->groupBy('producto_id')
-            ->orderByDesc('total_cantidad')
-            ->limit($limite)
-            ->with('producto')
-            ->get();
-    }
-
-    public function serviciosMasVendidos(string $desde, string $hasta, int $limite = 10)
-    {
-        return VentaDetalle::selectRaw('servicio_id, COUNT(*) as veces, SUM(subtotal) as total')
-            ->where('tipo', 'servicio')
-            ->whereNotNull('servicio_id')
-            ->whereHas('venta', fn ($q) => $q->whereBetween('fecha', [$desde, $hasta])->whereNotIn('estado', ['anulada']))
-            ->groupBy('servicio_id')
-            ->orderByDesc('veces')
-            ->limit($limite)
-            ->with('servicio')
-            ->get();
-    }
-
-    public function rentabilidadPorServicio(string $desde, string $hasta)
-    {
-        return Venta::with(['detalles.consumos' => fn ($q) => $q])->get();
-    }
-
     /**
      * Resumen diario de los últimos N días para el dashboard.
      *
@@ -319,8 +281,6 @@ class ReporteService
             ->limit(10)
             ->get();
 
-        $caja = Caja::cajaAbierta();
-
         $registrosHoyIngresos = Money::normal(
             Consumo::where('estado', Consumo::ESTADO_ACTIVO)->whereDate('fecha', $hoy)->sum('precio_cobrado')
         );
@@ -348,8 +308,6 @@ class ReporteService
             'gastos_mes' => $this->gastosEntre($inicioMes, $hoy),
             'ganancia_mes' => $resultadoMes['ganancia_bruta'],
             'utilidad_mes' => $resultadoMes['utilidad_neta'],
-            'saldo_caja' => $caja ? $caja->saldoActual() : '0',
-            'caja' => $caja,
             'citas_hoy' => Cita::delDia($hoy)->whereNotIn('estado', [Cita::ESTADO_CANCELADA])->count(),
             'citas_hoy_lista' => Cita::with(['cliente', 'estilista', 'servicio'])
                 ->delDia($hoy)

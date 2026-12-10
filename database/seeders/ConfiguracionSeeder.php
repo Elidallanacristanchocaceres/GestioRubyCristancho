@@ -28,11 +28,10 @@ class ConfiguracionSeeder extends Seeder
         // Marcar el método "Efectivo" existente si no tenía la bandera.
         DB::table('metodo_pagos')->whereIn('nombre', ['efectivo', 'Efectivo'])->update(['es_efectivo' => true]);
 
-        foreach ([
-            'Arriendo', 'Servicios públicos', 'Nómina', 'Comisiones', 'Productos',
-            'Mantenimiento', 'Transporte', 'Alimentación', 'Otros',
-        ] as $categoria) {
-            CategoriaGasto::updateOrCreate(['nombre' => $categoria], ['activo' => true]);
+        // Categorías de gasto del salón según la clienta (2026-12-09). El pago
+        // semanal de los profesionales no es categoría: sale del cierre semanal.
+        foreach (CategoriaGasto::CATEGORIAS_SALON as $categoria => $tipo) {
+            CategoriaGasto::updateOrCreate(['nombre' => $categoria], ['activo' => true, 'ambito' => 'salon', 'tipo' => $tipo]);
         }
 
         $configuraciones = [

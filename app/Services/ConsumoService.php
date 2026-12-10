@@ -28,7 +28,7 @@ class ConsumoService
 {
     public function __construct(
         private readonly InventarioService $inventario,
-        private readonly CierreDiarioService $cierres,
+        private readonly CierreSemanalService $cierres,
     ) {}
 
     /**
@@ -47,7 +47,7 @@ class ConsumoService
         }
 
         $fecha = $datos['fecha'] ?? now()->toDateString();
-        $this->cierres->assertDiaAbierto($fecha);
+        $this->cierres->assertSemanaAbierta($fecha);
 
         return DB::transaction(function () use ($datos, $detalles, $token, $fecha) {
             $consumo = Consumo::create([
@@ -82,6 +82,65 @@ class ConsumoService
     }
 
     /**
+     * Guarda la venta de servicio (cabecera) sin exigir productos: qué se hizo,
+     * cuánto se cobró, quién lo hizo, medio de pago y costo de producto
+     * digitado a mano. Idempotente por token: si ya existe, la actualiza.
+     *
+     * @param  array  $datos  token, fecha, descripcion, precio_cobrado, estilista_id, metodo_pago_id, costo_manual, observaciones
+     */
+    public function guardarVenta(array $datos): Consumo
+    {
+        $token = ($datos['token'] ?? null) ?: (string) Str::uuid();
+        $fecha = $datos['fecha'] ?? now()->toDateString();
+
+        return DB::transaction(function () use ($datos, $token, $fecha) {
+            $consumo = Consumo::where('token', $token)->lockForUpdate()->first();
+
+            if ($consumo && ! $consumo->esActivo()) {
+                throw ValidationException::withMessages([
+                    'consumo' => 'No se puede modificar un registro anulado.',
+                ]);
+            }
+
+            if ($consumo) {
+                $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
+            }
+            $this->cierres->assertSemanaAbierta($fecha);
+
+            $campos = [
+                'fecha' => $fecha,
+                'descripcion' => $datos['descripcion'] ?? null,
+                'precio_cobrado' => $this->precio($datos['precio_cobrado'] ?? null),
+                'estilista_id' => $datos['estilista_id'] ?? null,
+                'metodo_pago_id' => $datos['metodo_pago_id'] ?? null,
+                'costo_manual' => $this->precio($datos['costo_manual'] ?? null),
+                'observaciones' => $datos['observaciones'] ?? null,
+            ];
+
+            if ($consumo) {
+                $consumo->update($campos);
+                $accion = 'actualizar';
+            } else {
+                $consumo = Consumo::create($campos + [
+                    'token' => $token,
+                    'costo_total' => '0',
+                    'estado' => Consumo::ESTADO_ACTIVO,
+                    'created_by' => Auth::id(),
+                ]);
+                $accion = 'crear';
+            }
+
+            AuditoriaService::registrar($accion, 'consumos', Consumo::class, $consumo->id, [], [
+                'precio_cobrado' => $consumo->precio_cobrado,
+                'costo_manual' => $consumo->costo_manual,
+                'estilista_id' => $consumo->estilista_id,
+            ], 'Venta de servicio guardada');
+
+            return $consumo->fresh(['detalles.producto', 'cliente', 'servicio', 'estilista', 'metodoPago']);
+        });
+    }
+
+    /**
      * Guarda un único producto (línea) sobre la cabecera de la jornada.
      *
      * Si la cabecera identificada por el token todavía no existe, se crea;
@@ -107,9 +166,9 @@ class ConsumoService
             }
 
             if ($consumo) {
-                $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+                $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
             }
-            $this->cierres->assertDiaAbierto(
+            $this->cierres->assertSemanaAbierta(
                 $cabecera['fecha'] ?? $consumo?->fecha?->toDateString() ?? now()->toDateString()
             );
 
@@ -123,6 +182,8 @@ class ConsumoService
                     'observaciones' => $cabecera['observaciones'] ?? null,
                     'descripcion' => $cabecera['descripcion'] ?? null,
                     'precio_cobrado' => $this->precio($cabecera['precio_cobrado'] ?? null),
+                    'metodo_pago_id' => $cabecera['metodo_pago_id'] ?? null,
+                    'costo_manual' => $this->precio($cabecera['costo_manual'] ?? null),
                     'costo_total' => '0',
                     'estado' => Consumo::ESTADO_ACTIVO,
                     'created_by' => Auth::id(),
@@ -142,6 +203,12 @@ class ConsumoService
                     'precio_cobrado' => array_key_exists('precio_cobrado', $cabecera)
                         ? $this->precio($cabecera['precio_cobrado'])
                         : $consumo->precio_cobrado,
+                    'metodo_pago_id' => array_key_exists('metodo_pago_id', $cabecera)
+                        ? $cabecera['metodo_pago_id']
+                        : $consumo->metodo_pago_id,
+                    'costo_manual' => array_key_exists('costo_manual', $cabecera)
+                        ? $this->precio($cabecera['costo_manual'])
+                        : $consumo->costo_manual,
                 ]);
             }
 
@@ -199,9 +266,9 @@ class ConsumoService
                 ]);
             }
 
-            $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
             if (isset($datos['fecha'])) {
-                $this->cierres->assertDiaAbierto($datos['fecha']);
+                $this->cierres->assertSemanaAbierta($datos['fecha']);
             }
 
             $consumo->update([
@@ -218,6 +285,12 @@ class ConsumoService
                 'observaciones' => array_key_exists('observaciones', $datos)
                     ? $datos['observaciones']
                     : $consumo->observaciones,
+                'metodo_pago_id' => array_key_exists('metodo_pago_id', $datos)
+                    ? $datos['metodo_pago_id']
+                    : $consumo->metodo_pago_id,
+                'costo_manual' => array_key_exists('costo_manual', $datos)
+                    ? $this->precio($datos['costo_manual'])
+                    : $consumo->costo_manual,
             ]);
 
             AuditoriaService::registrar('actualizar', 'consumos', Consumo::class, $consumo->id, [], [
@@ -243,7 +316,7 @@ class ConsumoService
                 ]);
             }
 
-            $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
 
             $linea = ConsumoServicio::whereKey($detalleId)
                 ->where('consumo_id', $consumo->id)
@@ -291,9 +364,9 @@ class ConsumoService
                 ]);
             }
 
-            $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
             if (isset($datos['fecha'])) {
-                $this->cierres->assertDiaAbierto($datos['fecha']);
+                $this->cierres->assertSemanaAbierta($datos['fecha']);
             }
 
             // Devuelve el inventario de las líneas actuales y las descarta.
@@ -339,7 +412,7 @@ class ConsumoService
                 throw ValidationException::withMessages(['consumo' => 'Este registro ya está anulado.']);
             }
 
-            $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
 
             $this->devolverStock($consumo);
 
@@ -366,7 +439,7 @@ class ConsumoService
         DB::transaction(function () use ($consumo) {
             $consumo = Consumo::whereKey($consumo->id)->lockForUpdate()->firstOrFail();
 
-            $this->cierres->assertDiaAbierto($consumo->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($consumo->fecha->toDateString());
 
             if ($consumo->esActivo()) {
                 $this->devolverStock($consumo);

@@ -17,26 +17,6 @@ class VentaController extends Controller
 {
     public function __construct(private readonly VentaService $ventas) {}
 
-    public function index(Request $request): JsonResponse
-    {
-        $ventas = Venta::with(['cliente', 'detalles'])
-            ->when($request->filled('desde'), fn ($q) => $q->whereDate('fecha', '>=', $request->date('desde')))
-            ->when($request->filled('hasta'), fn ($q) => $q->whereDate('fecha', '<=', $request->date('hasta')))
-            ->when($request->filled('estado'), fn ($q) => $q->where('estado', $request->str('estado')))
-            ->when($request->filled('q'), fn ($q) => $q->where('numero', 'like', '%'.$request->str('q').'%'))
-            ->orderByDesc('fecha_hora')
-            ->paginate(15);
-
-        return response()->json([
-            'data' => $ventas->getCollection()->map(fn ($v) => $this->resumen($v)),
-            'meta' => [
-                'current_page' => $ventas->currentPage(),
-                'last_page' => $ventas->lastPage(),
-                'total' => $ventas->total(),
-            ],
-        ]);
-    }
-
     public function opciones(): JsonResponse
     {
         return response()->json([
@@ -66,45 +46,6 @@ class VentaController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
-    {
-        $datos = $request->validate([
-            'cliente_id' => ['nullable', 'exists:clientes,id'],
-            'cita_id' => ['nullable', 'exists:citas,id'],
-            'estilista_id' => ['nullable', 'exists:estilistas,id'],
-            'descuento' => ['nullable', 'numeric', 'min:0'],
-            'notas' => ['nullable', 'string'],
-            'detalles' => ['required', 'array', 'min:1'],
-            'detalles.*.tipo' => ['required', 'in:servicio,producto'],
-            'detalles.*.servicio_id' => ['nullable', 'exists:servicios,id'],
-            'detalles.*.producto_id' => ['nullable', 'exists:productos,id'],
-            'detalles.*.cantidad' => ['required', 'numeric', 'min:0.001'],
-            'detalles.*.precio_unitario' => ['required', 'numeric', 'min:0'],
-            'detalles.*.descuento' => ['nullable', 'numeric', 'min:0'],
-            'pagos' => ['nullable', 'array'],
-            'pagos.*.metodo_pago_id' => ['required_with:pagos', 'exists:metodo_pagos,id'],
-            'pagos.*.monto' => ['required_with:pagos', 'numeric', 'min:0'],
-        ]);
-
-        $detalles = $datos['detalles'];
-        $venta = $this->ventas->crear([
-            'cliente_id' => $datos['cliente_id'] ?? null,
-            'cita_id' => $datos['cita_id'] ?? null,
-            'estilista_id' => $datos['estilista_id'] ?? null,
-            'descuento' => $datos['descuento'] ?? '0',
-            'notas' => $datos['notas'] ?? null,
-            'detalles' => $detalles,
-        ]);
-
-        $pagos = array_values(array_filter($datos['pagos'] ?? [], fn ($p) => (float) ($p['monto'] ?? 0) > 0));
-        if ($pagos) {
-            $this->ventas->registrarPagos($venta, $pagos, false);
-            $venta->refresh();
-        }
-
-        return response()->json(['data' => $this->detalle($venta)], 201);
-    }
-
     public function show(Venta $venta): JsonResponse
     {
         $venta->load(['cliente', 'cita', 'estilista', 'detalles.servicio', 'detalles.producto', 'pagos.metodoPago', 'consumos.producto']);
@@ -124,7 +65,7 @@ class VentaController extends Controller
             'pagos.*.referencia' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $venta = $this->ventas->registrarPagos($venta, $datos['pagos'], true);
+        $venta = $this->ventas->registrarPagos($venta, $datos['pagos']);
         $venta->load(['cliente', 'estilista', 'detalles', 'pagos.metodoPago', 'consumos.producto']);
 
         return response()->json(['data' => $this->detalle($venta)]);
@@ -137,17 +78,6 @@ class VentaController extends Controller
         $venta->load(['cliente', 'estilista', 'detalles', 'pagos.metodoPago', 'consumos.producto']);
 
         return response()->json(['data' => $this->detalle($venta)]);
-    }
-
-    private function resumen(Venta $v): array
-    {
-        return [
-            'id' => $v->id, 'numero' => $v->numero,
-            'fecha_hora' => $v->fecha_hora?->toIso8601String(),
-            'cliente_nombre' => $v->cliente?->nombre,
-            'total' => (string) $v->total, 'total_pagado' => (string) $v->total_pagado,
-            'saldo_pendiente' => (string) $v->saldo_pendiente, 'estado' => $v->estado,
-        ];
     }
 
     private function detalle(Venta $venta): array

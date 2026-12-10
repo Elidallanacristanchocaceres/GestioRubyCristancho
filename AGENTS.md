@@ -37,7 +37,7 @@ cmd /c "`"C:\xampp\mysql\bin\mysql.exe`" -u root beautysalon_testing < $env:TEMP
 
 - **Sin Blade**: no hay vistas Blade (`resources/views` solo conserva un `.gitkeep` para que `view:cache` no falle) ni controladores web de negocio. Si necesitas una pantalla, va en Angular (`frontend/`), no en Blade.
 - Rutas API en `routes/api.php`: todo bajo `auth:sanctum`; cada ruta exige `permiso:<clave>` (ej. `permiso:ventas.operar`) y la administración exige `role:admin`. `Estilistas` no lleva `permiso` (solo auth).
-- Controllers delgados en `app/Http/Controllers/Api/`, lógica de negocio en `app/Services/` (`InventarioService`, `ConsumoService`, `VentaService`, `CajaService`, …). Los tests llaman a los services directamente con `app(XService::class)` o a la API con `Sanctum::actingAs`.
+- Controllers delgados en `app/Http/Controllers/Api/`, lógica de negocio en `app/Services/` (`InventarioService`, `ConsumoService`, `VentaService`, `CierreSemanalService`, `BalanceService`, …). Los tests llaman a los services directamente con `app(XService::class)` o a la API con `Sanctum::actingAs`.
 - Dinero y cantidades **solo** con `App\Support\Money` (BCMath, nunca `float`): escala dinero = 2, cantidad = 3, costo unitario = 6. Las comparaciones usan `Money::mayorQue/menorQue/igual`; el stock se aserta como cadena (`'480.000'`).
 - Modelos con `SoftDeletes` mayoritarios; nombres de campos en español. `Producto::UNIDAD_*` / `USO_*` son constantes de clase (ver `producto()` en tests para el shape mínimo).
 - No hay `opencode.json`, CI ni pre-commit en el repo.
@@ -59,4 +59,4 @@ cmd /c "`"C:\xampp\mysql\bin\mysql.exe`" -u root beautysalon_testing < $env:TEMP
 - `InventarioService::registrarEntrada($producto, $cantidad, $costoTotal, $extra)` y `consumir()` son la única vía autorizada de mover stock; `consumir` permite stock negativo (registro diario no bloquea).
 - Ajustes, reactivación y consumo directo del detail de producto: `POST /api/productos/{producto}/{ajustar|reactivar|consumo}`. La SPA mantiene la ficha de producto en modo lectura; esas acciones se hacen desde Swagger/API.
 - Carga inicial idempotente: `php artisan inventario:importar [--dry-run|--sin-stock|--pendientes]` (lee `database/data/inventario_inicial.php`, marca lotes con `[import:catalogo-inicial]`; repetirla no duplica). No confundir con `inventario:importar-datos` (solo catálogo/costos ALTER EGO).
-- Suite de tests: `tests/Feature/{Inventario,Consumo,Atencion,CierreSemanal}Test.php` (+ `ApiTest`/`ExampleTest`). En `setUp` usan `uniqid()` en nombres para no colisionar dentro de la transacción.
+- Suite de tests: `tests/Feature/{Inventario,Consumo,CierreSemanal,Liquidacion,Balance,RegistroProductos}Test.php` (+ `ApiTest`/`ExampleTest`). En `setUp` usan `uniqid()` en nombres para no colisionar dentro de la transacción.

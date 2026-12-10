@@ -53,7 +53,7 @@ Las pruebas de Laravel usan `beautysalon_testing` y `DatabaseTransactions`; no t
 ## Estructura
 
 - `app/Http/Controllers/Api/`: controladores delgados de la API.
-- `app/Services/`: lógica de negocio (inventario, ventas, caja, cierres, reportes).
+- `app/Services/`: lógica de negocio (inventario, ventas, cierre semanal, ingresos y egresos).
 - `app/Support/Money.php`: aritmética con BCMath (nunca `float` para dinero).
 - `resources/docs/index.html`: Swagger UI estático.
 - `frontend/`: SPA Angular (login, panel, inventario, ventas, reportes, administración).

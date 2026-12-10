@@ -81,7 +81,7 @@ class EstilistaController extends Controller
 
     public function update(Request $request, Estilista $estilista): JsonResponse
     {
-        $antes = $estilista->only(['nombre', 'especialidad', 'telefono', 'fecha_contratacion', 'salario_base']);
+        $antes = $estilista->only(['nombre', 'especialidad', 'telefono', 'fecha_contratacion', 'salario_base', 'porcentaje', 'aplica_diezmo']);
         $estilista->update($this->validar($request));
         AuditoriaService::registrar('actualizar', 'estilistas', Estilista::class, $estilista->id, $antes, $estilista->only(array_keys($antes)));
 
@@ -90,11 +90,11 @@ class EstilistaController extends Controller
 
     public function destroy(Estilista $estilista): JsonResponse
     {
-        if ($estilista->citas()->exists()) {
+        if ($estilista->tieneHistorial()) {
             $estilista->update(['activo' => false]);
             AuditoriaService::registrar('actualizar', 'estilistas', Estilista::class, $estilista->id, ['activo' => true], ['activo' => false], 'Desactivación de profesional');
 
-            return response()->json(['message' => 'El profesional tiene citas; se desactivó en lugar de eliminarlo.']);
+            return response()->json(['message' => 'El profesional ya tiene citas, ventas o adelantos registrados; se desactivó en lugar de eliminarlo.']);
         }
 
         $estilista->delete();
@@ -138,13 +138,20 @@ class EstilistaController extends Controller
 
     private function validar(Request $request): array
     {
-        return $request->validate([
+        $datos = $request->validate([
             'nombre' => ['required', 'string', 'max:200'],
             'especialidad' => ['nullable', 'string', 'max:200'],
             'telefono' => ['nullable', 'string', 'max:20'],
             'fecha_contratacion' => ['required', 'date'],
             'salario_base' => ['nullable', 'numeric', 'min:0'],
-        ]) + ['activo' => $request->boolean('activo', true)];
+            'porcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
+        ], [], ['porcentaje' => 'porcentaje del profesional']);
+
+        return [
+            'porcentaje' => $datos['porcentaje'] ?? Estilista::PORCENTAJE_DEFECTO,
+            'activo' => $request->boolean('activo', true),
+            'aplica_diezmo' => $request->boolean('aplica_diezmo'),
+        ] + $datos;
     }
 
     private function resumen(Estilista $e, bool $detalle = false): array
@@ -156,6 +163,8 @@ class EstilistaController extends Controller
             'telefono' => $e->telefono,
             'fecha_contratacion' => $e->fecha_contratacion?->toDateString(),
             'salario_base' => $e->salario_base !== null ? (string) $e->salario_base : null,
+            'porcentaje' => (string) ($e->porcentaje ?? Estilista::PORCENTAJE_DEFECTO),
+            'aplica_diezmo' => (bool) $e->aplica_diezmo,
             'activo' => (bool) $e->activo,
             'consumos_count' => $e->consumos_count ?? $e->consumos()->count(),
         ];

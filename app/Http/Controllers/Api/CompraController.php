@@ -73,7 +73,6 @@ class CompraController extends Controller
             'metodo_pago_id' => ['nullable', 'exists:metodo_pagos,id'],
             'monto_pagado' => ['nullable', 'numeric', 'min:0'],
             'registrar_gasto' => ['boolean'],
-            'afectar_caja' => ['boolean'],
             'detalles' => ['required', 'array', 'min:1'],
             'detalles.*.producto_id' => ['required', 'exists:productos,id'],
             'detalles.*.cantidad_envases' => ['required', 'numeric', 'min:0.001'],
@@ -84,7 +83,6 @@ class CompraController extends Controller
         ], [], ['proveedor_id' => 'proveedor', 'detalles' => 'productos']);
 
         $datos['registrar_gasto'] = $request->boolean('registrar_gasto', true);
-        $datos['afectar_caja'] = $request->boolean('afectar_caja', true);
 
         $compra = $this->compras->registrar($datos);
         $compra->load(['proveedor', 'detalles.producto', 'pagos.metodoPago', 'gasto', 'creador']);
@@ -108,10 +106,9 @@ class CompraController extends Controller
             'metodo_pago_id' => ['required', 'exists:metodo_pagos,id'],
             'monto' => ['required', 'numeric', 'min:0.01'],
             'referencia' => ['nullable', 'string', 'max:120'],
-            'afectar_caja' => ['boolean'],
         ]);
 
-        $compra = $this->compras->registrarPago($compra, $datos, $datos['afectar_caja'] ?? true);
+        $compra = $this->compras->registrarPago($compra, $datos);
         $compra->load(['proveedor', 'detalles.producto', 'pagos.metodoPago', 'gasto', 'creador']);
 
         return response()->json(['data' => $this->detalle($compra)]);

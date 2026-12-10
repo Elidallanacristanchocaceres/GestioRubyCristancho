@@ -18,13 +18,25 @@ class GastoController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $gastos = Gasto::with(['categoria', 'metodoPago', 'proveedor', 'creador'])
+        $filtrados = Gasto::query()
             ->when($request->filled('desde'), fn ($q) => $q->whereDate('fecha', '>=', $request->date('desde')))
             ->when($request->filled('hasta'), fn ($q) => $q->whereDate('fecha', '<=', $request->date('hasta')))
             ->when($request->filled('categoria'), fn ($q) => $q->where('categoria_gasto_id', $request->integer('categoria')))
             ->when($request->filled('ambito'), fn ($q) => $q->where('ambito', $request->str('ambito')))
+            ->when($request->filled('tipo_gasto'), fn ($q) => $q->whereHas('categoria', fn ($c) => $c->where('tipo', $request->str('tipo_gasto'))))
             ->when($request->filled('estado'), fn ($q) => $q->where('estado', $request->str('estado')))
-            ->when($request->filled('q'), fn ($q) => $q->where('descripcion', 'like', '%'.$request->str('q').'%'))
+            ->when($request->filled('q'), fn ($q) => $q->where('descripcion', 'like', '%'.$request->str('q').'%'));
+
+        // Totales de todo el período filtrado (no solo de la página): fijos y variables.
+        $periodo = ['total' => Money::cero(), 'fijos' => Money::cero(), 'variables' => Money::cero()];
+        foreach ((clone $filtrados)->with('categoria:id,tipo')->get(['id', 'monto', 'categoria_gasto_id']) as $g) {
+            $periodo['total'] = Money::add($periodo['total'], (string) $g->monto);
+            $clave = ($g->categoria?->tipo ?? CategoriaGasto::TIPO_VARIABLE) === CategoriaGasto::TIPO_FIJO ? 'fijos' : 'variables';
+            $periodo[$clave] = Money::add($periodo[$clave], (string) $g->monto);
+        }
+
+        $gastos = (clone $filtrados)
+            ->with(['categoria', 'metodoPago', 'proveedor', 'creador'])
             ->orderByDesc('fecha')
             ->orderByDesc('id')
             ->paginate(15);
@@ -49,7 +61,10 @@ class GastoController extends Controller
             'total_pagina' => $totalPagina,
             'total_salon' => $totalSalon,
             'total_casa' => $totalCasa,
-            'categorias' => CategoriaGasto::orderBy('nombre')->get(['id', 'nombre', 'ambito']),
+            'total_periodo' => $periodo['total'],
+            'total_fijos' => $periodo['fijos'],
+            'total_variables' => $periodo['variables'],
+            'categorias' => CategoriaGasto::orderBy('nombre')->get(['id', 'nombre', 'ambito', 'tipo']),
             'metodos' => MetodoPago::orderBy('nombre')->get(['id', 'nombre']),
             'proveedores' => Proveedor::where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
         ]);
@@ -69,7 +84,7 @@ class GastoController extends Controller
 
         return response()->json([
             'data' => $this->resumen($gasto, true),
-            'categorias' => CategoriaGasto::where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'ambito']),
+            'categorias' => CategoriaGasto::where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'ambito', 'tipo']),
             'metodos' => MetodoPago::orderBy('nombre')->get(['id', 'nombre']),
             'proveedores' => Proveedor::where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
         ]);
@@ -103,9 +118,7 @@ class GastoController extends Controller
             'proveedor_id' => ['nullable', 'exists:proveedores,id'],
             'estado' => ['required', 'in:pagado,pendiente'],
             'comprobante' => ['nullable', 'string', 'max:300'],
-            'afectar_caja' => ['boolean'],
-        ], [], ['monto' => 'valor', 'categoria_gasto_id' => 'categoría', 'metodo_pago_id' => 'medio de pago'])
-            + ['afectar_caja' => $request->boolean('afectar_caja', true)];
+        ], [], ['monto' => 'valor', 'categoria_gasto_id' => 'categoría', 'metodo_pago_id' => 'medio de pago']);
     }
 
     private function resumen(Gasto $g, bool $detalle = false): array
@@ -115,6 +128,7 @@ class GastoController extends Controller
             'monto' => (string) $g->monto,
             'categoria_gasto_id' => $g->categoria_gasto_id,
             'categoria_nombre' => $g->categoria?->nombre,
+            'tipo_gasto' => $g->categoria?->tipo ?? CategoriaGasto::TIPO_VARIABLE,
             'ambito' => $g->ambito ?: Gasto::AMBITO_SALON,
             'ambito_label' => $g->ambitoLabel(),
             'descripcion' => $g->descripcion,
@@ -130,7 +144,6 @@ class GastoController extends Controller
             $base += [
                 'creador_nombre' => $g->creador?->name,
                 'compra_id' => $g->compra_id,
-                'caja_movimiento_id' => $g->caja_movimiento_id,
             ];
         }
 

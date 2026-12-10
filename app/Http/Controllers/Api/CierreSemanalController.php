@@ -95,6 +95,9 @@ class CierreSemanalController extends Controller
             'diezmo' => (string) $cierre->diezmo,
             'neto' => (string) $cierre->neto,
             'detalle' => $cierre->detalle ?? [],
+            // Null en los cierres guardados antes del reparto por profesional.
+            'liquidaciones' => $cierre->liquidaciones,
+            'totales_salon' => $cierre->totales_salon,
             'notas' => $cierre->notas,
             'estado' => $cierre->estado,
             'creador_nombre' => $cierre->creador?->name,

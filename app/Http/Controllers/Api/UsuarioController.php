@@ -43,6 +43,16 @@ class UsuarioController extends Controller
     {
         $datos = $this->validar($request, $usuario);
 
+        // Quitarle el rol al único administrador dejaría a todos sin acceso a
+        // Usuarios y Configuración.
+        if ($usuario->esAdmin() && $datos['role'] !== User::ROLE_ADMIN
+            && User::where('role', User::ROLE_ADMIN)->count() <= 1) {
+            return response()->json([
+                'message' => 'Debe existir al menos un administrador.',
+                'errors' => ['role' => ['Debe existir al menos un administrador.']],
+            ], 422);
+        }
+
         if (! empty($datos['password'])) {
             $datos['password'] = Hash::make($datos['password']);
         } else {

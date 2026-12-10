@@ -59,10 +59,10 @@ class ServicioController extends Controller
 
     public function destroy(Servicio $servicio): JsonResponse
     {
-        if ($servicio->citas()->exists()) {
+        if ($servicio->tieneHistorial()) {
             $servicio->update(['activo' => false]);
 
-            return response()->json(['message' => 'El servicio tiene citas; se desactivó en lugar de eliminarlo.']);
+            return response()->json(['message' => 'El servicio ya tiene citas o ventas registradas; se desactivó en lugar de eliminarlo.']);
         }
         $servicio->delete();
 

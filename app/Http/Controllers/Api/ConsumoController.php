@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Cliente;
 use App\Models\Consumo;
 use App\Models\Estilista;
+use App\Models\MetodoPago;
 use App\Models\Producto;
 use App\Models\Servicio;
 use App\Services\ConsumoService;
@@ -40,7 +41,7 @@ class ConsumoController extends Controller
             ->when($filtros['estado'], fn ($q) => $q->where('estado', $filtros['estado']));
 
         $consumos = (clone $base)
-            ->with(['cliente', 'servicio', 'estilista', 'usuario'])
+            ->with(['cliente', 'servicio', 'estilista', 'usuario', 'metodoPago'])
             ->withCount(['detalles as productos_count', 'detalles as gramos_count' => fn ($q) => $q->selectRaw('COALESCE(SUM(cantidad), 0)')])
             ->orderByDesc('fecha')->orderByDesc('id')
             ->paginate(15);
@@ -97,7 +98,8 @@ class ConsumoController extends Controller
         ])->values();
 
         return response()->json([
-            'estilistas' => Estilista::where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
+            'estilistas' => Estilista::where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'porcentaje']),
+            'metodos' => MetodoPago::where('activo', true)->orderBy('nombre')->get(['id', 'nombre']),
             'productos_por_grupo' => RegistroDiarioService::productosPorGrupo(),
             'productos' => $todos,
             'grupos' => RegistroDiarioService::GRUPOS,
@@ -119,8 +121,8 @@ class ConsumoController extends Controller
         return response()->json([
             'data' => $this->detalle($consumo),
             'ingresos' => Money::normal($consumo->precio_cobrado ?? 0),
-            'costo' => Money::normal($consumo->costo_total),
-            'diferencia' => Money::sub($consumo->precio_cobrado ?? 0, $consumo->costo_total),
+            'costo' => Money::normal($consumo->costoEfectivo()),
+            'diferencia' => Money::sub(Money::normal($consumo->precio_cobrado ?? 0), Money::normal($consumo->costoEfectivo())),
         ]);
     }
 
@@ -146,6 +148,37 @@ class ConsumoController extends Controller
     }
 
     /**
+     * Guarda la venta de servicio sin exigir productos (costo digitado a mano).
+     */
+    public function guardarVenta(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'token' => ['nullable', 'string', 'max:64'],
+            'fecha' => ['required', 'date'],
+            'descripcion' => ['required', 'string', 'max:1000'],
+            'precio_cobrado' => ['required', 'numeric', 'min:0'],
+            'estilista_id' => ['nullable', 'exists:estilistas,id'],
+            'metodo_pago_id' => ['nullable', 'exists:metodo_pagos,id'],
+            'costo_manual' => ['nullable', 'numeric', 'min:0'],
+            'observaciones' => ['nullable', 'string', 'max:1000'],
+        ], [], [
+            'descripcion' => 'qué se hizo',
+            'precio_cobrado' => 'cobrado',
+            'costo_manual' => 'costo de producto',
+            'metodo_pago_id' => 'medio de pago',
+        ]);
+
+        $consumo = $this->servicio->guardarVenta($datos);
+
+        return response()->json([
+            'ok' => true,
+            'consumo_id' => $consumo->id,
+            'token' => $consumo->token,
+            'data' => $this->detalle($consumo),
+        ]);
+    }
+
+    /**
      * Guarda un único producto (línea) de la jornada, idempotente por token.
      */
     public function guardarProducto(Request $request): JsonResponse
@@ -159,6 +192,8 @@ class ConsumoController extends Controller
             'precio_cobrado' => ['nullable', 'numeric', 'min:0'],
             'descripcion' => ['required', 'string', 'max:1000'],
             'observaciones' => ['nullable', 'string', 'max:1000'],
+            'metodo_pago_id' => ['nullable', 'exists:metodo_pagos,id'],
+            'costo_manual' => ['nullable', 'numeric', 'min:0'],
             'producto_id' => ['required', 'integer', 'exists:productos,id'],
             'cantidad' => ['required', 'numeric', 'gt:0'],
             'costo_unitario' => ['nullable', 'numeric', 'min:0'],
@@ -203,6 +238,8 @@ class ConsumoController extends Controller
             'precio_cobrado' => ['nullable', 'numeric', 'min:0'],
             'estilista_id' => ['nullable', 'exists:estilistas,id'],
             'observaciones' => ['nullable', 'string', 'max:1000'],
+            'metodo_pago_id' => ['nullable', 'exists:metodo_pagos,id'],
+            'costo_manual' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $consumo = $this->servicio->actualizarCabecera($consumo, $datos);
@@ -263,7 +300,7 @@ class ConsumoController extends Controller
             'fecha' => $request->input('fecha'),
         ];
 
-        foreach (['cliente_id', 'servicio_id', 'estilista_id', 'precio_cobrado', 'descripcion', 'observaciones'] as $campo) {
+        foreach (['cliente_id', 'servicio_id', 'estilista_id', 'precio_cobrado', 'descripcion', 'observaciones', 'metodo_pago_id', 'costo_manual'] as $campo) {
             if ($request->has($campo)) {
                 $cabecera[$campo] = $request->input($campo);
             }
@@ -274,6 +311,11 @@ class ConsumoController extends Controller
 
     private function resumen(Consumo $c): array
     {
+        // Reparto del servicio: (cobrado − costo de producto) × % del profesional.
+        $base = Money::sub(Money::normal($c->precio_cobrado ?? 0), Money::normal($c->costoEfectivo()));
+        $porcentaje = $c->estilista ? Money::normal($c->estilista->porcentaje ?? Estilista::PORCENTAJE_DEFECTO) : '0.00';
+        $parteProfesional = Money::div(Money::mul($base, $porcentaje), '100', Money::ESCALA_DINERO);
+
         return [
             'id' => $c->id,
             'token' => $c->token,
@@ -281,6 +323,13 @@ class ConsumoController extends Controller
             'descripcion' => $c->descripcion,
             'precio_cobrado' => $c->precio_cobrado !== null ? (string) $c->precio_cobrado : null,
             'costo_total' => (string) $c->costo_total,
+            'costo_manual' => $c->costo_manual !== null ? (string) $c->costo_manual : null,
+            'costo_efectivo' => Money::normal($c->costoEfectivo()),
+            'metodo_pago_id' => $c->metodo_pago_id,
+            'metodo_nombre' => $c->metodoPago?->nombre,
+            'porcentaje_profesional' => $porcentaje,
+            'utilidad_profesional' => $parteProfesional,
+            'utilidad_salon' => Money::sub($base, $parteProfesional),
             'estado' => $c->estado,
             'estado_label' => $c->estadoLabel(),
             'cliente_nombre' => $c->cliente?->nombre,
@@ -296,7 +345,7 @@ class ConsumoController extends Controller
 
     private function detalle(Consumo $c): array
     {
-        $c->loadMissing(['detalles.producto.categoria', 'cliente', 'servicio', 'estilista', 'usuario']);
+        $c->loadMissing(['detalles.producto.categoria', 'cliente', 'servicio', 'estilista', 'usuario', 'metodoPago']);
 
         $base = $this->resumen($c);
 

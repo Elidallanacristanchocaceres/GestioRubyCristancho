@@ -31,6 +31,8 @@ class CierreSemanal extends Model
         'diezmo',
         'neto',
         'detalle',
+        'liquidaciones',
+        'totales_salon',
         'notas',
         'estado',
         'created_by',
@@ -51,6 +53,8 @@ class CierreSemanal extends Model
             'diezmo' => 'decimal:2',
             'neto' => 'decimal:2',
             'detalle' => 'array',
+            'liquidaciones' => 'array',
+            'totales_salon' => 'array',
         ];
     }
 

@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Caja;
 use App\Models\CategoriaGasto;
 use App\Models\Compra;
 use App\Models\CompraDetalle;
@@ -80,14 +79,14 @@ class CompraService
                 $compra->update(['gasto_id' => $gasto->id]);
             }
 
-            // Pago inicial (opcional): efectivo/tarjeta y movimiento de caja.
+            // Pago inicial (opcional).
             $montoPagado = Money::normal($datos['monto_pagado'] ?? '0');
             if (Money::mayorQue($montoPagado, '0')) {
                 $this->registrarPago($compra, [
                     'metodo_pago_id' => $datos['metodo_pago_id'],
                     'monto' => $montoPagado,
                     'referencia' => $datos['numero_factura'] ?? null,
-                ], $datos['afectar_caja'] ?? true);
+                ]);
             }
 
             AuditoriaService::registrar('crear', 'compras', Compra::class, $compra->id, [], [
@@ -163,11 +162,11 @@ class CompraService
     }
 
     /**
-     * Registra un pago/abono a la compra. No duplica el gasto: solo mueve caja.
+     * Registra un pago/abono a la compra. No duplica el gasto.
      */
-    public function registrarPago(Compra $compra, array $pago, bool $afectarCaja = true): Compra
+    public function registrarPago(Compra $compra, array $pago): Compra
     {
-        return DB::transaction(function () use ($compra, $pago, $afectarCaja) {
+        return DB::transaction(function () use ($compra, $pago) {
             $compra = Compra::whereKey($compra->id)->lockForUpdate()->firstOrFail();
             $monto = Money::normal($pago['monto'] ?? '0');
 
@@ -179,7 +178,7 @@ class CompraService
                 throw ValidationException::withMessages(['monto' => 'El pago supera el saldo pendiente de la compra.']);
             }
 
-            $compraPago = CompraPago::create([
+            CompraPago::create([
                 'compra_id' => $compra->id,
                 'metodo_pago_id' => $pago['metodo_pago_id'],
                 'monto' => $monto,
@@ -199,18 +198,6 @@ class CompraService
                 'saldo_pendiente' => $saldo,
                 'estado' => $estado,
             ]);
-
-            if ($afectarCaja && Caja::cajaAbierta()) {
-                $movimiento = app(CajaService::class)->registrarMovimiento([
-                    'tipo' => 'egreso',
-                    'monto' => $monto,
-                    'metodo_pago_id' => $compraPago->metodo_pago_id,
-                    'concepto' => 'Pago compra #'.$compra->id,
-                    'descripcion' => $pago['notas'] ?? null,
-                    'referencia' => $compra->numero_factura,
-                ]);
-                $compraPago->update(['caja_movimiento_id' => $movimiento->id]);
-            }
 
             return $compra->fresh(['pagos']);
         });

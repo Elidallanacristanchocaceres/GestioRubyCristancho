@@ -21,16 +21,19 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_values(array_unique(array_filter([
-        'http://localhost:4200',
-        'http://127.0.0.1:4200',
-        'http://localhost:8000',
-        'http://127.0.0.1:8000',
-        'http://192.168.1.5:4200',
-        'http://gestiorubycristancho.test:4200',
-        'http://gestiorubycristancho.test',
-        env('FRONTEND_URL'),
-    ]))),
+    // Los orígenes de desarrollo solo se aceptan fuera de producción.
+    'allowed_origins' => array_values(array_unique(array_filter(array_merge(
+        env('APP_ENV') === 'production' ? [] : [
+            'http://localhost:4200',
+            'http://127.0.0.1:4200',
+            'http://localhost:8000',
+            'http://127.0.0.1:8000',
+            'http://192.168.1.5:4200',
+            'http://gestiorubycristancho.test:4200',
+            'http://gestiorubycristancho.test',
+        ],
+        [env('FRONTEND_URL')],
+    )))),
 
     'allowed_origins_patterns' => [],
 

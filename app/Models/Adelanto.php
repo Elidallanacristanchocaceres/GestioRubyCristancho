@@ -4,36 +4,38 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
-class CajaMovimiento extends Model
+/**
+ * Adelanto ("prestado") a un profesional. Se descuenta de su liquidación
+ * semanal; no es un gasto del salón.
+ */
+class Adelanto extends Model
 {
-    protected $table = 'caja_movimientos';
+    use SoftDeletes;
+
+    protected $table = 'adelantos';
 
     protected $fillable = [
-        'caja_id',
-        'venta_id',
-        'pago_id',
-        'gasto_id',
-        'tipo',
+        'estilista_id',
+        'fecha',
         'monto',
         'metodo_pago_id',
-        'concepto',
-        'descripcion',
-        'referencia',
-        'estado',
+        'notas',
         'created_by',
     ];
 
     protected function casts(): array
     {
         return [
+            'fecha' => 'date',
             'monto' => 'decimal:2',
         ];
     }
 
-    public function caja(): BelongsTo
+    public function estilista(): BelongsTo
     {
-        return $this->belongsTo(Caja::class, 'caja_id');
+        return $this->belongsTo(Estilista::class, 'estilista_id');
     }
 
     public function metodoPago(): BelongsTo

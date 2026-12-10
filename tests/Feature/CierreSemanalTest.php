@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Adelanto;
 use App\Models\CategoriaGasto;
 use App\Models\CategoriaProducto;
 use App\Models\CierreSemanal;
 use App\Models\Consumo;
 use App\Models\ConsumoServicio;
+use App\Models\Estilista;
 use App\Models\Gasto;
 use App\Models\Producto;
 use App\Models\User;
@@ -164,10 +166,13 @@ class CierreSemanalTest extends TestCase
         $this->assertSame('40000.00', (string) $cierre->costo_productos_consumidos);
         $this->assertSame('15000.00', (string) $cierre->costo_productos_vendidos);
         $this->assertSame('20000.00', (string) $cierre->gastos);
-        $this->assertSame('115000.00', (string) $cierre->base_diezmo);
+        // Sin profesional asignado todo el servicio queda para el salón:
+        // (150.000 − 40.000) + (40.000 − 15.000) − 20.000 = 115.000.
+        // Nadie "aplica diezmo", así que no hay diezmo.
+        $this->assertSame('0.00', (string) $cierre->base_diezmo);
         $this->assertSame('10.00', (string) $cierre->porcentaje_diezmo);
-        $this->assertSame('11500.00', (string) $cierre->diezmo);
-        $this->assertSame('103500.00', (string) $cierre->neto);
+        $this->assertSame('0.00', (string) $cierre->diezmo);
+        $this->assertSame('115000.00', (string) $cierre->neto);
         $this->assertCount(7, $cierre->detalle ?? []);
     }
 
@@ -194,7 +199,7 @@ class CierreSemanalTest extends TestCase
 
         $cierre = app(CierreSemanalService::class)->cerrar(['semana' => '2026-11-09']);
 
-        $this->assertSame('-50000.00', (string) $cierre->base_diezmo);
+        $this->assertSame('0.00', (string) $cierre->base_diezmo);
         $this->assertSame('0.00', (string) $cierre->diezmo);
         $this->assertSame('-50000.00', (string) $cierre->neto);
     }
@@ -265,9 +270,108 @@ class CierreSemanalTest extends TestCase
         $this->assertSame('40000.00', (string) $cierre->ingresos_productos);
         $this->assertSame('5000.00', (string) $cierre->costo_productos_consumidos);
         $this->assertSame('15000.00', (string) $cierre->costo_productos_vendidos);
-        $this->assertSame('120000.00', (string) $cierre->base_diezmo);
-        $this->assertSame('12000.00', (string) $cierre->diezmo);
-        $this->assertSame('108000.00', (string) $cierre->neto);
+        // Venta sin profesional: (100.000 − 5.000) + (40.000 − 15.000) = 120.000 para el salón.
+        $this->assertSame('0.00', (string) $cierre->diezmo);
+        $this->assertSame('120000.00', (string) $cierre->neto);
+    }
+
+    private function profesional(string $nombre, string $porcentaje = '50', bool $diezmo = false): Estilista
+    {
+        return Estilista::create([
+            'nombre' => $nombre.' '.uniqid(),
+            'fecha_contratacion' => '2026-01-01',
+            'porcentaje' => $porcentaje,
+            'aplica_diezmo' => $diezmo,
+            'activo' => true,
+        ]);
+    }
+
+    private function servicio(string $fecha, Estilista $p, string $cobrado, string $costoManual): Consumo
+    {
+        return Consumo::create([
+            'token' => (string) uniqid('srv-', true),
+            'fecha' => $fecha,
+            'estilista_id' => $p->id,
+            'precio_cobrado' => $cobrado,
+            'costo_total' => '0',
+            'costo_manual' => $costoManual,
+            'estado' => Consumo::ESTADO_ACTIVO,
+            'created_by' => $this->admin->id,
+        ]);
+    }
+
+    /**
+     * Reproduce la regla del cuaderno: cobro − costo de producto, 50/50 con
+     * cada profesional, diezmo del 10 % sobre la parte de la dueña y salón
+     * menos gastos. Los adelantos se restan del pago, no del salón.
+     */
+    public function test_reparte_cincuenta_cincuenta_con_cada_profesional(): void
+    {
+        $ruby = $this->profesional('Ruby', '50', true);
+        $johana = $this->profesional('Johana');
+
+        $this->servicio('2026-11-09', $ruby, '1000000', '200000');   // base 800.000
+        $this->servicio('2026-11-10', $ruby, '500000', '100000');    // base 400.000
+        $this->servicio('2026-11-11', $johana, '600000', '0');       // base 600.000
+
+        Adelanto::create(['estilista_id' => $johana->id, 'fecha' => '2026-11-12', 'monto' => '100000']);
+
+        $categoria = CategoriaGasto::firstOrCreate(['nombre' => 'Pruebas cierre'], ['activo' => true]);
+        Gasto::create([
+            'monto' => '300000', 'categoria_gasto_id' => $categoria->id, 'ambito' => Gasto::AMBITO_SALON,
+            'estado' => 'pagado', 'descripcion' => 'Arriendo', 'fecha' => '2026-11-13', 'created_by' => $this->admin->id,
+        ]);
+        // Gasto de la casa: no entra al cierre del salón.
+        Gasto::create([
+            'monto' => '999000', 'categoria_gasto_id' => $categoria->id, 'ambito' => Gasto::AMBITO_CASA,
+            'estado' => 'pagado', 'descripcion' => 'Mercado', 'fecha' => '2026-11-13', 'created_by' => $this->admin->id,
+        ]);
+
+        $r = app(CierreSemanalService::class)->resumen('2026-11-09', '2026-11-15');
+
+        $this->assertSame('2100000.00', $r['ingresos_servicios']);
+        $this->assertSame('300000.00', $r['costo_productos_consumidos']);
+        $this->assertSame('900000.00', $r['parte_profesionales']);
+        $this->assertSame('900000.00', $r['parte_salon']);
+        $this->assertSame('300000.00', $r['gastos']);
+        $this->assertSame('600000.00', $r['neto']);              // 900.000 − 300.000
+        $this->assertSame('600000.00', $r['base_diezmo']);       // parte de Ruby
+        $this->assertSame('60000.00', $r['diezmo']);             // 10 % de la parte de Ruby
+        $this->assertSame('100000.00', $r['adelantos']);
+
+        $porId = collect($r['liquidaciones'])->keyBy('estilista_id');
+        $this->assertSame('600000.00', $porId[$ruby->id]['parte_profesional']);
+        $this->assertSame('600000.00', $porId[$ruby->id]['a_pagar']);
+        $this->assertSame('60000.00', $porId[$ruby->id]['diezmo']);
+        $this->assertSame(2, $porId[$ruby->id]['servicios']);
+        $this->assertSame('300000.00', $porId[$johana->id]['parte_profesional']);
+        $this->assertSame('200000.00', $porId[$johana->id]['a_pagar']);   // 300.000 − 100.000 de adelanto
+        $this->assertSame('0.00', $porId[$johana->id]['diezmo']);
+    }
+
+    public function test_el_porcentaje_del_profesional_es_configurable(): void
+    {
+        $p = $this->profesional('Externa', '40');
+        $this->servicio('2026-11-09', $p, '100000', '10000');   // base 90.000
+
+        $r = app(CierreSemanalService::class)->resumen('2026-11-09', '2026-11-15');
+
+        $this->assertSame('36000.00', $r['parte_profesionales']);   // 40 %
+        $this->assertSame('54000.00', $r['parte_salon']);
+    }
+
+    public function test_el_cierre_guarda_las_liquidaciones(): void
+    {
+        $p = $this->profesional('Ruby', '50', true);
+        $this->servicio('2026-11-09', $p, '100000', '20000');
+
+        $cierre = app(CierreSemanalService::class)->cerrar(['semana' => '2026-11-09']);
+
+        $this->assertSame('40000.00', (string) $cierre->neto);
+        $this->assertSame('4000.00', (string) $cierre->diezmo);
+        $this->assertCount(1, $cierre->liquidaciones);
+        $this->assertSame('40000.00', $cierre->liquidaciones[0]['a_pagar']);
+        $this->assertSame('40000.00', $cierre->totales_salon['parte_salon']);
     }
 
     public function test_estado_resultados_usa_la_misma_fuente_que_el_cierre(): void

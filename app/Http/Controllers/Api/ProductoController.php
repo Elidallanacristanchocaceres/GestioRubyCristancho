@@ -425,6 +425,7 @@ class ProductoController extends Controller
             'tono' => ['nullable', 'string', 'max:60'],
             'descripcion' => ['nullable', 'string', 'max:2000'],
             'unidad_control' => ['required', Rule::in([Producto::UNIDAD_UNIDAD, Producto::UNIDAD_GRAMO, Producto::UNIDAD_MILILITRO, Producto::UNIDAD_BOLSA])],
+            'tipo_uso' => ['nullable', Rule::in(Producto::USOS)],
             'presentacion' => ['nullable', 'string', 'max:80'],
             'contenido_envase' => ['nullable', 'numeric', 'min:0'],
             'costo_envase' => ['nullable', 'numeric', 'min:0'],
@@ -442,6 +443,7 @@ class ProductoController extends Controller
         $validado['costo_unitario'] = $request->filled('costo_unitario')
             ? $request->input('costo_unitario')
             : $producto?->costo_unitario;
+        $validado['tipo_uso'] = $validado['tipo_uso'] ?? $producto?->tipo_uso ?? Producto::USO_CONSUMO;
         $validado['stock'] = $producto?->stock ?? '0';
         $validado['activo'] = $request->boolean('activo', true);
         $validado['pendiente_confirmacion'] = $request->boolean('pendiente_confirmacion', $producto?->pendiente_confirmacion ?? false);
@@ -463,6 +465,9 @@ class ProductoController extends Controller
             ->when($request->filled('categoria'), fn ($q) => $q->where('categoria_producto_id', $request->integer('categoria')))
             ->when($request->filled('grupo'), fn ($q) => $q->whereHas('categoria', fn ($sub) => $sub->where('grupo', $request->str('grupo'))))
             ->when($request->filled('unidad'), fn ($q) => $q->where('unidad_control', $request->str('unidad')))
+            // "venta" o "consumo" incluyen también los productos de uso "ambos".
+            ->when(in_array($request->input('uso'), [Producto::USO_VENTA, Producto::USO_CONSUMO], true),
+                fn ($q) => $q->whereIn('tipo_uso', [$request->input('uso'), Producto::USO_AMBOS]))
             ->when($request->filled('estado'), fn ($q) => $q->where('activo', $request->str('estado') === 'activos'))
             ->when($request->boolean('agotados'), fn ($q) => $q->where('stock', '<=', 0))
             ->when($request->boolean('bajos'), fn ($q) => $q->whereColumn('stock', '<=', 'stock_minimo')->where('stock', '>', 0))

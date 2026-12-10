@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -51,17 +52,17 @@ class User extends Authenticatable
     /**
      * Permisos otorgados explícitamente a este rol.
      */
-    public function permisosOtorgados(): \Illuminate\Support\Collection
+    public function permisosOtorgados(): Collection
     {
         return $this->permisosPorEstado(true);
     }
 
-    public function permisosNegados(): \Illuminate\Support\Collection
+    public function permisosNegados(): Collection
     {
         return $this->permisosPorEstado(false);
     }
 
-    private function permisosPorEstado(bool $permitido): \Illuminate\Support\Collection
+    private function permisosPorEstado(bool $permitido): Collection
     {
         return DB::table('permiso_roles')
             ->join('permisos', 'permisos.id', '=', 'permiso_roles.permiso_id')
@@ -84,6 +85,21 @@ class User extends Authenticatable
         }
 
         return $this->permisosOtorgados()->contains($clave);
+    }
+
+    /**
+     * Claves que el usuario puede usar, para que el frontend oculte lo que
+     * no le corresponde (el backend igual valida cada petición).
+     *
+     * @return list<string>
+     */
+    public function permisosEfectivos(): array
+    {
+        if ($this->esAdmin()) {
+            return DB::table('permisos')->orderBy('clave')->pluck('clave')->all();
+        }
+
+        return $this->permisosOtorgados()->diff($this->permisosNegados())->sort()->values()->all();
     }
 
     public function citas(): HasMany

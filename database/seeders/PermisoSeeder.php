@@ -14,8 +14,6 @@ class PermisoSeeder extends Seeder
      */
     public const PERMISOS = [
         ['clave' => 'dashboard.ver', 'nombre' => 'Ver panel principal', 'grupo' => 'Panel'],
-        ['clave' => 'caja.ver', 'nombre' => 'Ver caja', 'grupo' => 'Caja'],
-        ['clave' => 'caja.operar', 'nombre' => 'Abrir, mover y cerrar caja', 'grupo' => 'Caja'],
         ['clave' => 'inventario.ver', 'nombre' => 'Ver inventario', 'grupo' => 'Inventario'],
         ['clave' => 'inventario.operar', 'nombre' => 'Ajustar inventario y compras', 'grupo' => 'Inventario'],
         ['clave' => 'clientes.ver', 'nombre' => 'Ver clientes', 'grupo' => 'Clientes'],
@@ -28,6 +26,7 @@ class PermisoSeeder extends Seeder
         ['clave' => 'ventas.operar', 'nombre' => 'Registrar ventas y pagos', 'grupo' => 'Ventas'],
         ['clave' => 'gastos.ver', 'nombre' => 'Ver gastos', 'grupo' => 'Gastos'],
         ['clave' => 'gastos.operar', 'nombre' => 'Registrar y editar gastos', 'grupo' => 'Gastos'],
+        ['clave' => 'profesionales.operar', 'nombre' => 'Crear y editar profesionales y su porcentaje', 'grupo' => 'Profesionales'],
         ['clave' => 'proveedores.ver', 'nombre' => 'Ver proveedores', 'grupo' => 'Proveedores'],
         ['clave' => 'proveedores.operar', 'nombre' => 'Editar proveedores', 'grupo' => 'Proveedores'],
         ['clave' => 'compras.ver', 'nombre' => 'Ver compras', 'grupo' => 'Compras'],
@@ -42,7 +41,7 @@ class PermisoSeeder extends Seeder
      * Permisos por defecto para el rol empleado.
      */
     public const EMPLEADO = [
-        'dashboard.ver', 'caja.ver', 'caja.operar', 'inventario.ver', 'inventario.operar',
+        'dashboard.ver', 'inventario.ver', 'inventario.operar',
         'clientes.ver', 'clientes.operar', 'citas.ver', 'citas.operar', 'servicios.ver',
         'ventas.ver', 'ventas.operar', 'gastos.ver', 'gastos.operar',
         'proveedores.ver', 'compras.ver', 'compras.operar', 'reportes.ver',
@@ -53,7 +52,7 @@ class PermisoSeeder extends Seeder
      * Enfoque de solo consulta sobre información operativa y financiera.
      */
     public const CONSULTOR = [
-        'dashboard.ver', 'caja.ver', 'inventario.ver', 'clientes.ver', 'citas.ver',
+        'dashboard.ver', 'inventario.ver', 'clientes.ver', 'citas.ver',
         'servicios.ver', 'ventas.ver', 'gastos.ver', 'proveedores.ver', 'compras.ver',
         'reportes.ver', 'auditoria.ver',
     ];

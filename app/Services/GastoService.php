@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Caja;
-use App\Models\CajaMovimiento;
 use App\Models\CategoriaGasto;
 use App\Models\Gasto;
 use App\Support\Money;
@@ -14,8 +12,7 @@ use Illuminate\Validation\ValidationException;
 class GastoService
 {
     public function __construct(
-        private readonly CajaService $caja,
-        private readonly CierreDiarioService $cierres,
+        private readonly CierreSemanalService $cierres,
     ) {}
 
     public function registrar(array $datos): Gasto
@@ -30,7 +27,7 @@ class GastoService
             $estado = $datos['estado'] ?? 'pagado';
             $ambito = $this->ambito($datos);
             $fecha = $datos['fecha'] ?? now()->toDateString();
-            $this->cierres->assertDiaAbierto($fecha);
+            $this->cierres->assertSemanaAbierta($fecha);
 
             $gasto = Gasto::create([
                 'monto' => $monto,
@@ -44,20 +41,6 @@ class GastoService
                 'comprobante' => $datos['comprobante'] ?? null,
                 'created_by' => Auth::id(),
             ]);
-
-            // Solo afecta la caja si el gasto está pagado y hay caja abierta.
-            if ($estado === 'pagado' && ($datos['afectar_caja'] ?? true) && Caja::cajaAbierta()) {
-                $movimiento = $this->caja->registrarMovimiento([
-                    'gasto_id' => $gasto->id,
-                    'tipo' => 'egreso',
-                    'monto' => $monto,
-                    'metodo_pago_id' => $gasto->metodo_pago_id,
-                    'concepto' => 'Gasto: '.mb_substr($gasto->descripcion, 0, 80),
-                    'descripcion' => $gasto->descripcion,
-                    'referencia' => $gasto->comprobante,
-                ]);
-                $gasto->update(['caja_movimiento_id' => $movimiento->id]);
-            }
 
             AuditoriaService::registrar('crear', 'gastos', Gasto::class, $gasto->id, [], [
                 'monto' => $monto,
@@ -74,9 +57,9 @@ class GastoService
         return DB::transaction(function () use ($gasto, $datos) {
             $antes = $gasto->only(['monto', 'descripcion', 'fecha', 'estado', 'categoria_gasto_id', 'ambito']);
 
-            $this->cierres->assertDiaAbierto($gasto->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($gasto->fecha->toDateString());
             if (isset($datos['fecha'])) {
-                $this->cierres->assertDiaAbierto($datos['fecha']);
+                $this->cierres->assertSemanaAbierta($datos['fecha']);
             }
 
             $gasto->update([
@@ -102,17 +85,7 @@ class GastoService
         DB::transaction(function () use ($gasto, $motivo) {
             $antes = $gasto->only(['monto', 'descripcion']);
 
-            $this->cierres->assertDiaAbierto($gasto->fecha->toDateString());
-
-            if ($gasto->caja_movimiento_id) {
-                $movimiento = CajaMovimiento::find($gasto->caja_movimiento_id);
-                if ($movimiento) {
-                    $movimiento->update([
-                        'estado' => 'anulado',
-                        'descripcion' => trim(($movimiento->descripcion ?? '').' [Anulado]'),
-                    ]);
-                }
-            }
+            $this->cierres->assertSemanaAbierta($gasto->fecha->toDateString());
 
             $gasto->delete();
 

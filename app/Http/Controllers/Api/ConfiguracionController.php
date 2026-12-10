@@ -32,8 +32,8 @@ class ConfiguracionController extends Controller
             'categorias_servicio' => CategoriaServicio::orderBy('nombre')->get(['id', 'nombre'])->map(fn ($c) => [
                 'id' => $c->id, 'nombre' => $c->nombre,
             ]),
-            'categorias_gasto' => CategoriaGasto::orderBy('ambito')->orderBy('nombre')->get(['id', 'nombre', 'ambito'])->map(fn ($c) => [
-                'id' => $c->id, 'nombre' => $c->nombre, 'ambito' => $c->ambito,
+            'categorias_gasto' => CategoriaGasto::where('activo', true)->orderBy('ambito')->orderBy('nombre')->get(['id', 'nombre', 'ambito', 'tipo'])->map(fn ($c) => [
+                'id' => $c->id, 'nombre' => $c->nombre, 'ambito' => $c->ambito, 'tipo_gasto' => $c->tipo ?? CategoriaGasto::TIPO_VARIABLE,
             ]),
             'metodos' => MetodoPago::orderBy('nombre')->get(['id', 'nombre', 'descripcion', 'es_efectivo'])->map(fn ($m) => [
                 'id' => $m->id, 'nombre' => $m->nombre, 'descripcion' => $m->descripcion, 'es_efectivo' => (bool) $m->es_efectivo,
@@ -61,6 +61,7 @@ class ConfiguracionController extends Controller
             'tipo' => ['required', 'in:producto,servicio,gasto'],
             'nombre' => ['required', 'string', 'max:100'],
             'ambito' => ['nullable', 'in:salon,casa'],
+            'tipo_gasto' => ['nullable', 'in:fijo,variable'],
         ]);
 
         $modelo = match ($datos['tipo']) {
@@ -70,7 +71,7 @@ class ConfiguracionController extends Controller
         };
 
         $atributos = $datos['tipo'] === 'gasto'
-            ? ['activo' => true, 'ambito' => $datos['ambito'] ?? 'salon']
+            ? ['activo' => true, 'ambito' => $datos['ambito'] ?? 'salon', 'tipo' => $datos['tipo_gasto'] ?? CategoriaGasto::TIPO_VARIABLE]
             : [];
 
         $consulta = in_array($datos['tipo'], ['producto', 'servicio'], true)

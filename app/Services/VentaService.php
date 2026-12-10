@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Caja;
 use App\Models\Cita;
 use App\Models\ConsumoServicio;
 use App\Models\InventarioMovimiento;
@@ -28,8 +27,7 @@ class VentaService
 {
     public function __construct(
         private readonly InventarioService $inventario,
-        private readonly CajaService $caja,
-        private readonly CierreDiarioService $cierres,
+        private readonly CierreSemanalService $cierres,
     ) {}
 
     /**
@@ -48,7 +46,7 @@ class VentaService
             }
 
             $fecha = $datos['fecha'] ?? now()->toDateString();
-            $this->cierres->assertDiaAbierto($fecha);
+            $this->cierres->assertSemanaAbierta($fecha);
 
             $venta = Venta::create([
                 'numero' => $this->siguienteNumero(),
@@ -229,16 +227,16 @@ class VentaService
      *
      * @param  array  $pagos  [['metodo_pago_id'=>x,'monto'=>y,'referencia'=>z], ...]
      */
-    public function registrarPagos(Venta $venta, array $pagos, bool $registrarEnCaja = true): Venta
+    public function registrarPagos(Venta $venta, array $pagos): Venta
     {
         if (count($pagos) === 0) {
             throw ValidationException::withMessages(['pagos' => 'Debe indicar al menos un pago.']);
         }
 
-        return DB::transaction(function () use ($venta, $pagos, $registrarEnCaja) {
+        return DB::transaction(function () use ($venta, $pagos) {
             $venta = Venta::whereKey($venta->id)->lockForUpdate()->firstOrFail();
 
-            $this->cierres->assertDiaAbierto($venta->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($venta->fecha->toDateString());
 
             $totalNuevo = Money::normal($venta->total_pagado);
 
@@ -255,7 +253,7 @@ class VentaService
                     ]);
                 }
 
-                $ventaPago = VentaPago::create([
+                VentaPago::create([
                     'venta_id' => $venta->id,
                     'metodo_pago_id' => $pago['metodo_pago_id'],
                     'monto' => $monto,
@@ -268,20 +266,6 @@ class VentaService
                 ]);
 
                 $totalNuevo = Money::add($totalNuevo, $monto);
-
-                if ($registrarEnCaja) {
-                    $movimiento = $this->caja->registrarMovimiento([
-                        'venta_id' => $venta->id,
-                        'tipo' => 'ingreso',
-                        'monto' => $monto,
-                        'metodo_pago_id' => $ventaPago->metodo_pago_id,
-                        'concepto' => 'Pago venta '.$venta->numero,
-                        'descripcion' => $pago['notas'] ?? null,
-                        'referencia' => $venta->numero,
-                    ]);
-
-                    $ventaPago->update(['caja_movimiento_id' => $movimiento->id]);
-                }
             }
 
             $saldo = Money::sub((string) $venta->total, $totalNuevo);
@@ -306,8 +290,8 @@ class VentaService
     }
 
     /**
-     * Anula una venta: revierte consumos de inventario y registra un egreso de
-     * caja por los pagos completados que ya habían entrado.
+     * Anula una venta: revierte consumos de inventario y marca como
+     * reembolsados los pagos completados.
      */
     public function anular(Venta $venta, string $motivo): Venta
     {
@@ -318,7 +302,7 @@ class VentaService
         return DB::transaction(function () use ($venta, $motivo) {
             $venta = Venta::with(['detalles', 'pagos', 'consumos'])->whereKey($venta->id)->lockForUpdate()->firstOrFail();
 
-            $this->cierres->assertDiaAbierto($venta->fecha->toDateString());
+            $this->cierres->assertSemanaAbierta($venta->fecha->toDateString());
 
             if ($venta->estado === 'anulada') {
                 throw ValidationException::withMessages(['venta' => 'La venta ya está anulada.']);
@@ -387,21 +371,7 @@ class VentaService
                 }
             }
 
-            // Revertir pagos en caja mediante egresos referenciados.
-            foreach ($venta->pagos()->where('estado', 'completado')->get() as $pago) {
-                if ($this->cajaActiva()) {
-                    $this->caja->registrarMovimiento([
-                        'venta_id' => $venta->id,
-                        'tipo' => 'egreso',
-                        'monto' => (string) $pago->monto,
-                        'metodo_pago_id' => $pago->metodo_pago_id,
-                        'concepto' => 'Anulación venta '.$venta->numero,
-                        'descripcion' => $motivo,
-                        'referencia' => $venta->numero,
-                    ]);
-                }
-                $pago->update(['estado' => 'reembolsado']);
-            }
+            $venta->pagos()->where('estado', 'completado')->update(['estado' => 'reembolsado']);
 
             $antes = ['estado' => $venta->estado];
             $venta->update([
@@ -421,11 +391,6 @@ class VentaService
 
             return $venta->fresh();
         });
-    }
-
-    private function cajaActiva(): bool
-    {
-        return (bool) Caja::cajaAbierta();
     }
 
     public function siguienteNumero(): string

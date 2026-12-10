@@ -39,6 +39,17 @@ class Servicio extends Model
         return $this->hasMany(Cita::class, 'servicio_id');
     }
 
+    /**
+     * Si el servicio ya aparece en citas, ventas de servicio o ventas, se
+     * desactiva en vez de borrarlo para no dejar historial sin servicio.
+     */
+    public function tieneHistorial(): bool
+    {
+        return $this->citas()->withTrashed()->exists()
+            || Consumo::where('servicio_id', $this->id)->exists()
+            || VentaDetalle::where('servicio_id', $this->id)->exists();
+    }
+
     public function productos(): HasMany
     {
         return $this->hasMany(ServicioProducto::class, 'servicio_id');

@@ -57,11 +57,6 @@ class Gasto extends Model
         return $this->belongsTo(Compra::class, 'compra_id');
     }
 
-    public function cajaMovimiento(): BelongsTo
-    {
-        return $this->belongsTo(CajaMovimiento::class, 'caja_movimiento_id');
-    }
-
     public function creador(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

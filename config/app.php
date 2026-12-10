@@ -65,7 +65,9 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    // Hora de Colombia: "hoy", la semana en curso y las fechas por defecto
+    // dependen de esto. En UTC, desde las 7 p. m. todo apuntaba al día siguiente.
+    'timezone' => env('APP_TIMEZONE', 'America/Bogota'),
 
     /*
     |--------------------------------------------------------------------------

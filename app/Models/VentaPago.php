@@ -42,9 +42,4 @@ class VentaPago extends Model
     {
         return $this->belongsTo(MetodoPago::class, 'metodo_pago_id');
     }
-
-    public function cajaMovimiento(): BelongsTo
-    {
-        return $this->belongsTo(CajaMovimiento::class, 'caja_movimiento_id');
-    }
 }
